@@ -13,7 +13,7 @@ unset PKG_CONFIG_PATH
 cmake -S ports -B build-armhf -G Ninja \
   -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=armv7l \
   -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc \
-  -DCMAKE_C_FLAGS='-march=armv7-a -mfpu=neon -mfloat-abi=hard' \
+  -DCMAKE_C_FLAGS='-O3 -mcpu=cortex-a35 -mfpu=neon-fp-armv8 -mfloat-abi=hard' \
   -DCMAKE_BUILD_TYPE=Release -DMVC2_SDL3=OFF -DMVC2_NETPLAY=OFF -DMVC2_OSC=OFF \
   -DCMAKE_FIND_ROOT_PATH=/usr/arm-linux-gnueabihf \
   -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
