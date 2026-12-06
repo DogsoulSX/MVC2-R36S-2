@@ -712,6 +712,7 @@ static void times_update(void) {
     }
     snprintf(line, sizeof line, "GAME %5.1f MS  DRAW %5.1f MS  %5.1f FPS", game_ticks * 1000.0 / freq / times_frames,
              draw_ticks * 1000.0 / freq / times_frames, times_frames * freq / (now - times_start));
+    host_log("%s", line);
     game_ticks = draw_ticks = 0, times_frames = 0, times_start = now;
     if (times_tex == NULL) {
         times_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TIMES_W, TIMES_H);
@@ -974,7 +975,7 @@ static int make_renderer(int want) {
     set_vsync();
 #else
     (void)want;
-    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | (getenv("MVC2_R36S_VSYNC") ? SDL_RENDERER_PRESENTVSYNC : 0));
     if (renderer == NULL) {
         return 0;
     }
@@ -1557,6 +1558,7 @@ int main(int argc, char** argv) {
 #ifdef MVC2_OSC
     osc_init();
 #endif
+    times_on = 1;
     while (!quit) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -1608,6 +1610,19 @@ int main(int argc, char** argv) {
                 switch_req = 1;
             }
         }
+#ifndef MVC2_SDL3
+        {
+            static int fps_combo_prev;
+            SDL_Gamepad* pad = input_pad(0);
+            int combo = pad && SDL_GetGamepadButton(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK) &&
+                        SDL_GetGamepadButton(pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+            if (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START) &&
+                       SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)) break;
+            if (combo && !fps_combo_prev) { times_on = !times_on; times_start = 0; }
+            fps_combo_prev = combo;
+        }
+#endif
+        if (quit) break;
         if (test_open) {
             present_test();
             continue;

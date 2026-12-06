@@ -23,7 +23,7 @@
 #endif
 
 #define CHANNELS 2
-#define TARGET 3.0                  /* frames kept queued, shared */
+#define TARGET 5.0                  /* frames kept queued, shared */
 #define TARGET_EXCLUSIVE 1.5        /* exclusive: held through a fight at 3.6 ms periods; 1.0 ran dry as it started */
 #define FADE 128                    /* samples to silence where the queue runs dry, and back after */
 
@@ -478,7 +478,7 @@ void sdl_audio_open(void) {
     want.freq = SND_RATE;
     want.channels = CHANNELS;
     want.format = AUDIO_S16SYS;
-    want.samples = 512;
+    want.samples = 2048;
     dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     if (dev == 0) {
         return;
