@@ -17,18 +17,80 @@ jobs:
       - name: Build in Debian Bookworm
         run: |
           docker pull debian:bookworm
-          docker run --rm \
+          docker run --rm -i \
             -e PIP_BREAK_SYSTEM_PACKAGES=1 \
             -v "$GITHUB_WORKSPACE:/src" \
             -w /src \
-            debian:bookworm \
-            bash -c '
-              set -e
-              bash scripts/build-armhf.sh
-              apt-get install -y libsamplerate0:armhf
-              mkdir -p dist-armhf/libs
-              cp -L /usr/lib/arm-linux-gnueabihf/libsamplerate.so.0 dist-armhf/libs/
-            '
+            debian:bookworm bash -s <<'BUILD'
+          set -e
+
+          bash scripts/build-armhf.sh
+
+          apt-get update
+          apt-get install -y \
+            libsamplerate0:armhf \
+            libxss1:armhf \
+            libsdl2-dev:armhf \
+            binutils
+
+          mkdir -p dist-armhf/libs
+
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import shutil
+          import re
+
+          root = pathlib.Path("dist-armhf")
+          dest = root / "libs"
+          paths = [
+              pathlib.Path("/usr/lib/arm-linux-gnueabihf"),
+              pathlib.Path("/lib/arm-linux-gnueabihf")
+          ]
+
+          skip = {
+              "libc.so.6",
+              "libm.so.6",
+              "libpthread.so.0",
+              "libdl.so.2",
+              "librt.so.1",
+              "ld-linux-armhf.so.3"
+          }
+
+          seen = set()
+
+          def collect(binary):
+              result = subprocess.run(
+                  ["readelf", "-d", str(binary)],
+                  capture_output=True, text=True
+              )
+              for name in re.findall(
+                  r"Shared library: \[(.*?)\]",
+                  result.stdout
+              ):
+                  if name in seen or name in skip:
+                      continue
+                  seen.add(name)
+
+                  for folder in paths:
+                      source = folder / name
+                      if source.is_file():
+                          target = dest / name
+                          shutil.copy2(source.resolve(), target)
+                          print("Included:", name)
+                          collect(target)
+                          break
+                  else:
+                      print("WARNING: Missing:", name)
+
+          for binary in list(root.rglob("*")):
+              if binary.is_file():
+                  with binary.open("rb") as f:
+                      if f.read(4) == b"\x7fELF":
+                          collect(binary)
+
+          PY
+          BUILD
 
       - name: Upload package
         uses: actions/upload-artifact@v4
