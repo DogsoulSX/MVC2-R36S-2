@@ -130,6 +130,9 @@ FBO_FUNCS(GL_PTR)
 static void(GLCALL* glUseProgram)(GLuint);
 static RD_GL_PROC gl_proc;
 
+#ifdef MVC2_GLES_ALPHA
+#include "rd_gles2_shim.h"
+#endif
 RD_GL1_STATS rd_gl1_stats;
 
 /* order: the translucent list given in its own order as window-space vertices, the driver ordering it as the PVR did
@@ -259,6 +262,9 @@ static void set_combine(int u, int key, const COMBINE* c) {
         return;
     }
     gs.u[u].env = key;
+#ifdef MVC2_GLES_ALPHA
+    es_key[u] = key;
+#endif
     name[0] = GL_TEXTURE_ENV_MODE, value[0] = GL_COMBINE;
     name[1] = GL_COMBINE_RGB, value[1] = (GLint)c->rgb;
     name[2] = GL_COMBINE_ALPHA, value[2] = (GLint)c->alpha;
@@ -3220,6 +3226,10 @@ void rd_gl1_release(void) {
 int rd_gl1_init(RD_GL_PROC proc) {
     static const uint8_t white[4] = { 255, 255, 255, 255 };
     int missing = 0, max_tex = 0, alpha_bits = 0;
+#ifdef MVC2_GLES_ALPHA
+    if (!es_init(proc)) return 0;
+    proc = es_lookup;
+#endif
     gl_proc = proc;
 #define GL_GET(ret, name, args)                                                                                    \
     gl##name = (ret(GLCALL*) args)proc("gl" #name);                                                                \
@@ -3268,6 +3278,9 @@ int rd_gl1_init(RD_GL_PROC proc) {
     }
     glTexEnvf(GL_TEXTURE_FILTER_CONTROL, GL_TEXTURE_LOD_BIAS, 0.0f);
     lod_bias_ok = glGetError() == 0;
+#ifdef MVC2_GLES_ALPHA
+    lod_bias_ok = 0;
+#endif
     base_state();
     dummy_tex = small_texture(1, white);
     memset(ramp, 0, sizeof ramp);
