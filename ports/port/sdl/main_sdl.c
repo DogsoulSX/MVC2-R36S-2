@@ -695,7 +695,10 @@ enum { TIMES_W = 240, TIMES_H = 12 };
 static int times_on;
 static SDL_Texture* times_tex;
 static Uint64 game_ticks, draw_ticks, present_ticks, times_start;
-static unsigned times_frames;
+static unsigned times_frames, times_drawn;
+static int skip_mode; /* 0, 1, 2, or 3 (adaptive) */
+static int skip_left;
+static double draw_ms_avg;
 
 static void times_update(void) {
     static uint32_t text[TIMES_W * TIMES_H];
@@ -704,16 +707,16 @@ static void times_update(void) {
     Uint64 now = SDL_GetPerformanceCounter();
     int i;
     if (times_start == 0) {
-        game_ticks = draw_ticks = 0, times_frames = 0, times_start = now;
+        game_ticks = draw_ticks = 0, times_frames = times_drawn = 0, times_start = now;
         return;
     }
-    if (now - times_start < freq / 2) {
+    if (!times_frames || now - times_start < freq / 2) {
         return;
     }
     snprintf(line, sizeof line, "GAME %5.1f MS  DRAW %5.1f MS  %5.1f FPS", game_ticks * 1000.0 / freq / times_frames,
              draw_ticks * 1000.0 / freq / times_frames, times_frames * freq / (now - times_start));
-    host_log("%s", line);
-    game_ticks = draw_ticks = 0, times_frames = 0, times_start = now;
+    host_log("%s | VIDEO %.1f FPS", line, times_drawn * freq / (now - times_start));
+    game_ticks = draw_ticks = 0, times_frames = times_drawn = 0, times_start = now;
     if (times_tex == NULL) {
         times_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TIMES_W, TIMES_H);
         if (times_tex == NULL) {
@@ -816,9 +819,35 @@ static void show(SDL_Texture* t) {
 static Uint64 fl_draw;     /* MVC2_FRAMELOG */
 static uint32_t fl_hash;
 
+/* Offline SDL2 only: use the same discard path as the PSP port. */
+static void skip_next(void) {
+    rd_discard = 0;
+#ifndef MVC2_SDL3
+    if (skip_mode && !netting() && !getenv("MVC2_SHOT") && !getenv("MVC2_FRAMELOG")) {
+        if (skip_left > 0) {
+            rd_discard = 1;
+            --skip_left;
+        }
+    }
+#endif
+}
+
 void host_present(void) {
     SDL_Texture* t = screen;
     Uint64 start = SDL_GetPerformanceCounter();
+#ifndef MVC2_SDL3
+    if (rd_discard && skip_mode) {
+        rd_begin_frame();
+        presented++;
+        times_frames++;
+        fl_draw = 0;
+        if (times_on) times_update();
+        pace();
+        skip_next();
+        present_ticks += SDL_GetPerformanceCounter() - start;
+        return;
+    }
+#endif
 #ifdef MVC2_SDL3
     if (gpu) {
         t = gpu_frame();
@@ -848,10 +877,17 @@ void host_present(void) {
     draw_ticks += SDL_GetPerformanceCounter() - start;
     fl_draw = SDL_GetPerformanceCounter() - start;
     times_frames++;
+    times_drawn++;
+    if (skip_mode) {
+        double ms = fl_draw * 1000.0 / SDL_GetPerformanceFrequency();
+        draw_ms_avg = draw_ms_avg > 0 ? draw_ms_avg * 0.85 + ms * 0.15 : ms;
+        skip_left = skip_mode == 3 ? (draw_ms_avg > 34.0 ? 2 : draw_ms_avg > 15.0 ? 1 : 0) : skip_mode;
+    }
     if (times_on) {
         times_update();
     }
     show(t);
+    skip_next();
     present_ticks += SDL_GetPerformanceCounter() - start;
 }
 
@@ -1559,6 +1595,14 @@ int main(int argc, char** argv) {
     osc_init();
 #endif
     times_on = 1;
+#ifndef MVC2_SDL3
+    {
+        const char* mode = getenv("MVC2_FRAMESKIP");
+        skip_mode = mode && strcmp(mode, "auto") == 0 ? 3 : mode ? atoi(mode) : 1;
+        if (skip_mode < 0 || skip_mode > 3) skip_mode = 0;
+        host_log("R36S frameskip mode: %d (3=adaptive)", skip_mode);
+    }
+#endif
     while (!quit) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -1636,6 +1680,8 @@ int main(int argc, char** argv) {
         if (switch_req || restart_req) {
             int other = switch_req;
             switch_req = restart_req = 0;
+            rd_discard = 0;
+            skip_left = 0;
             gpu_restart(1);
             sdl_save_flush();
             if (other ? !switch_game() : (host_restart(), !start_game())) {
