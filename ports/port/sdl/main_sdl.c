@@ -54,6 +54,24 @@ static SDL_Texture* screen;
 static SDL_Window* es_window;
 static SDL_GLContext es_context;
 static int es_ready;
+static int es_direct;
+static Uint64 es_draw_ticks, es_swap_ticks;
+static unsigned es_samples;
+static int es_direct_requested(void) {
+    return getenv("MVC2_GLES2") && getenv("MVC2_GPU_DIRECT") &&
+           !getenv("MVC2_SHOT") && !getenv("MVC2_FRAMELOG");
+}
+static int es_open_direct(void) {
+    es_context = SDL_GL_CreateContext(window);
+    if (!es_context) return 0;
+    if (SDL_GL_MakeCurrent(window, es_context) != 0 || !rd_gl1_init(SDL_GL_GetProcAddress)) {
+        SDL_GL_DeleteContext(es_context); es_context = NULL; return 0;
+    }
+    es_direct = es_ready = 1;
+    SDL_GL_SetSwapInterval(getenv("MVC2_R36S_VSYNC") ? 1 : 0);
+    fprintf(stderr,"GLES2 v0.8f: direct swap, interval=%d\n", SDL_GL_GetSwapInterval());
+    return 1;
+}
 static void es_open(void) {
     if (!getenv("MVC2_GLES2")) return;
     SDL_Window* oldw=SDL_GL_GetCurrentWindow(); SDL_GLContext oldc=SDL_GL_GetCurrentContext();
@@ -747,6 +765,13 @@ static void times_update(void) {
              draw_ticks * 1000.0 / freq / times_frames, times_frames * freq / (now - times_start));
     host_log("%s | VIDEO %.1f FPS", line, times_drawn * freq / (now - times_start));
     game_ticks = draw_ticks = 0, times_frames = times_drawn = 0, times_start = now;
+#ifdef MVC2_GLES_ALPHA
+    if (es_direct) {
+        if (es_samples) host_log("GPU submit %.2f MS | SWAP %.2f MS", es_draw_ticks * 1000.0 / freq / es_samples, es_swap_ticks * 1000.0 / freq / es_samples);
+        es_draw_ticks = es_swap_ticks = 0; es_samples = 0;
+        return;
+    }
+#endif
     if (times_tex == NULL) {
         times_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TIMES_W, TIMES_H);
         if (times_tex == NULL) {
@@ -878,6 +903,34 @@ void host_present(void) {
         return;
     }
 #endif
+#ifdef MVC2_GLES_ALPHA
+    if (es_direct) {
+        int w, h;
+        Uint64 submitted, swapped;
+        SDL_GL_GetDrawableSize(window, &w, &h);
+        rd_gl1_size(w, h);
+        rd_gl1_end_frame();
+        submitted = SDL_GetPerformanceCounter();
+        SDL_GL_SwapWindow(window);
+        swapped = SDL_GetPerformanceCounter();
+        es_draw_ticks += submitted - start;
+        es_swap_ticks += swapped - submitted;
+        es_samples++;
+        rd_begin_frame();
+        presented++; times_frames++; times_drawn++;
+        fl_draw = swapped - start;
+        draw_ticks += fl_draw;
+        if (skip_mode) {
+            double ms = fl_draw * 1000.0 / SDL_GetPerformanceFrequency();
+            draw_ms_avg = draw_ms_avg > 0 ? draw_ms_avg * 0.85 + ms * 0.15 : ms;
+            skip_left = skip_mode == 3 ? (draw_ms_avg > 34.0 ? 2 : draw_ms_avg > 15.0 ? 1 : 0) : skip_mode;
+        }
+        if (times_on) times_update();
+        pace(); skip_next();
+        present_ticks += SDL_GetPerformanceCounter() - start;
+        return;
+    }
+#endif
 #ifdef MVC2_SDL3
     if (gpu) {
         t = gpu_frame();
@@ -947,6 +1000,9 @@ static void set_scaling(void) {
     small = w < RD_WIDTH || h < RD_HEIGHT;
     SDL_SetRenderLogicalPresentation(renderer, RD_WIDTH, RD_HEIGHT, mode[scaling == 1 && small ? 0 : scaling]);
 #else
+#ifdef MVC2_GLES_ALPHA
+    if (es_direct) return;
+#endif
     SDL_GetRendererOutputSize(renderer, &w, &h);
     small = w < RD_WIDTH || h < RD_HEIGHT;
     SDL_RenderSetLogicalSize(renderer, scaling == 2 ? 0 : RD_WIDTH, scaling == 2 ? 0 : RD_HEIGHT);
@@ -1044,6 +1100,13 @@ static int make_renderer(int want) {
     set_vsync();
 #else
     (void)want;
+#ifdef MVC2_GLES_ALPHA
+    if (es_direct_requested()) {
+        if (es_open_direct()) return 1;
+        fprintf(stderr,"GLES2 direct initialization failed: %s\n", SDL_GetError());
+        return 0;
+    }
+#endif
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | (getenv("MVC2_R36S_VSYNC") ? SDL_RENDERER_PRESENTVSYNC : 0));
     if (renderer == NULL) {
         return 0;
@@ -1294,8 +1357,18 @@ static int open_window(void) {
         SDL_SyncWindow(window);
     }
 #else
-    window = SDL_CreateWindow(game_title(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-                              SDL_WINDOW_RESIZABLE | (kind != FULL_OFF ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+    Uint32 window_flags = SDL_WINDOW_RESIZABLE | (kind != FULL_OFF ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+#ifdef MVC2_GLES_ALPHA
+    if (es_direct_requested()) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+        window_flags |= SDL_WINDOW_OPENGL;
+    }
+#endif
+    window = SDL_CreateWindow(game_title(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, window_flags);
     if (window == NULL) {
         return 0;
     }
@@ -1836,7 +1909,7 @@ int main(int argc, char** argv) {
         close_renderer();
     }
 #ifdef MVC2_GLES_ALPHA
-    if(es_context){SDL_GL_MakeCurrent(es_window,es_context);if(es_ready)rd_gl1_quit();SDL_GL_DeleteContext(es_context);}
+    if(es_context){SDL_GL_MakeCurrent(es_direct ? window : es_window,es_context);if(es_ready)rd_gl1_quit();SDL_GL_DeleteContext(es_context);}
     if(es_window)SDL_DestroyWindow(es_window);
 #endif
     SDL_Quit();
