@@ -1,0 +1,23 @@
+name: MVC2 ARMHF GPU Probe
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile ARMHF probe
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src debian:bookworm bash -ec '
+            dpkg --add-architecture armhf
+            apt-get update
+            apt-get install -y gcc-arm-linux-gnueabihf libsdl2-dev:armhf libvulkan-dev:armhf
+            mkdir -p gpu-probe
+            arm-linux-gnueabihf-gcc -O2 -I/usr/include/SDL2 scripts/gpu-probe.c -L/usr/lib/arm-linux-gnueabihf -lSDL2 -o gpu-probe/gpu-probe
+            cp scripts/gpu-probe.sh "gpu-probe/MVC2 GPU Probe.sh"
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MVC2-GPU-Probe
+          path: gpu-probe/
