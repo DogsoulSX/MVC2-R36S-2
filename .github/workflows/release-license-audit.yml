@@ -1,0 +1,28 @@
+name: MVC2 v1.0 License Audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Match approved libraries and collect exact source packages
+        run: |
+          docker run --rm -i -v "$GITHUB_WORKSPACE:/src" -w /src debian:bookworm bash -s <<'BUILD'
+          set -eu
+          dpkg --add-architecture armhf
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get update
+          apt-get install -y --no-install-recommends python3 ca-certificates gcc-arm-linux-gnueabihf libsdl2-dev:armhf libsamplerate0:armhf libxss1:armhf libpulse0:armhf
+          python3 scripts/audit-release-libraries.py
+          BUILD
+      - name: Upload audit results (including mismatch reports)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MVC2-v1.0-license-audit
+          path: release-audit/
+          if-no-files-found: error
