@@ -397,6 +397,12 @@ target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}
 # the library routines take the game's own types from its headers
 set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
 target_compile_options(mvc2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+# R36S experiment: optimize only the software rasterizer and list processing.
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "armv7l" AND NOT MVC2_SDL3 AND NOT MVC2_MISTER)
+    set_property(SOURCE ${PORT}/render/rd_soft.c ${PORT}/render/rd.c APPEND PROPERTY COMPILE_OPTIONS -O3 -flto)
+    target_link_options(mvc2_port INTERFACE -flto)
+endif()
+
 if(PSP)
     target_compile_definitions(mvc2_port PRIVATE RD_ABGR)     # the GE's 8888 texels
 elseif(MVC2_SDL3 AND NOT NINTENDO_3DS)
