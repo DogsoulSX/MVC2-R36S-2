@@ -49,6 +49,36 @@ void snd_close(void);
 static SDL_Window* window;
 static SDL_Renderer* renderer;
 static SDL_Texture* screen;
+#ifdef MVC2_GLES_ALPHA
+#include "rd_gl1.h"
+static SDL_Window* es_window;
+static SDL_GLContext es_context;
+static int es_ready;
+static void es_open(void) {
+    if (!getenv("MVC2_GLES2")) return;
+    SDL_Window* oldw=SDL_GL_GetCurrentWindow(); SDL_GLContext oldc=SDL_GL_GetCurrentContext();
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
+    es_window=SDL_CreateWindow("MVC2 GLES alpha",0,0,RD_WIDTH,RD_HEIGHT,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN);
+    if(es_window) es_context=SDL_GL_CreateContext(es_window);
+    if(es_context && SDL_GL_MakeCurrent(es_window,es_context)==0 && rd_gl1_init(SDL_GL_GetProcAddress)) {
+        es_ready=rd_gl1_offscreen(RD_WIDTH,RD_HEIGHT)!=0;
+    }
+    if(oldw && oldc) SDL_GL_MakeCurrent(oldw,oldc); else if(es_window) SDL_GL_MakeCurrent(es_window,NULL);
+    fprintf(stderr,"GLES2 alpha: %s\n",es_ready?"GPU rasterization + readback":"software fallback");
+}
+static int es_frame(uint32_t* pixels) {
+    if(!es_ready) return 0;
+    SDL_Window* oldw=SDL_GL_GetCurrentWindow(); SDL_GLContext oldc=SDL_GL_GetCurrentContext();
+    if(SDL_GL_MakeCurrent(es_window,es_context)!=0) {es_ready=0;return 0;}
+    int ok=rd_gl1_offscreen(RD_WIDTH,RD_HEIGHT)!=0;
+    if(ok){rd_gl1_end_frame();rd_gl1_read(pixels);}
+    if(oldw && oldc) SDL_GL_MakeCurrent(oldw,oldc); else SDL_GL_MakeCurrent(es_window,NULL);
+    if(!ok) es_ready=0;
+    return ok;
+}
+#endif
 
 #ifdef MVC2_SDL3
 static SDL_GPUDevice* gpu;
@@ -858,6 +888,9 @@ void host_present(void) {
     } else
 #endif
     {
+#ifdef MVC2_GLES_ALPHA
+        if (!es_frame(frame))
+#endif
         rd_end_frame(frame, RD_WIDTH);
     }
     rd_begin_frame();
@@ -1022,6 +1055,9 @@ static int make_renderer(int want) {
     SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST);     /* SDL3's default is linear */
 #endif
     set_scaling();
+#ifdef MVC2_GLES_ALPHA
+    if(screen) es_open();
+#endif
     return screen != NULL;
 }
 
@@ -1799,6 +1835,10 @@ int main(int argc, char** argv) {
     if (gpu || glr) {
         close_renderer();
     }
+#ifdef MVC2_GLES_ALPHA
+    if(es_context){SDL_GL_MakeCurrent(es_window,es_context);if(es_ready)rd_gl1_quit();SDL_GL_DeleteContext(es_context);}
+    if(es_window)SDL_DestroyWindow(es_window);
+#endif
     SDL_Quit();
 #ifdef MVC2_NETPLAY
     net_relaunch_go(argv);
