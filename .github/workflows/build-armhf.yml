@@ -22,7 +22,13 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src" \
             -w /src \
             debian:bookworm \
-            bash scripts/build-armhf.sh
+            bash -c '
+              set -e
+              bash scripts/build-armhf.sh
+              apt-get install -y libsamplerate0:armhf
+              mkdir -p dist-armhf/libs
+              cp -L /usr/lib/arm-linux-gnueabihf/libsamplerate.so.0 dist-armhf/libs/
+            '
 
       - name: Upload package
         uses: actions/upload-artifact@v4
