@@ -25,6 +25,7 @@ jobs:
           set -e
 
           bash scripts/build-armhf.sh
+          cp -L /usr/lib/arm-linux-gnueabihf/pulseaudio/libpulsecommon-16.1.so dist-armhf/libs/
 
           apt-get update
           apt-get install -y \
