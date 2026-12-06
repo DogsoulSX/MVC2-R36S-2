@@ -25,14 +25,18 @@ jobs:
           set -e
 
           bash scripts/build-armhf.sh
-          cp -L /usr/lib/arm-linux-gnueabihf/pulseaudio/libpulsecommon-16.1.so dist-armhf/libs/
 
           apt-get update
           apt-get install -y \
             libsamplerate0:armhf \
             libxss1:armhf \
+            libpulse0:armhf \
             libsdl2-dev:armhf \
             binutils
+
+          if [ -e dist-armhf/libs ] && [ ! -d dist-armhf/libs ]; then
+            mv dist-armhf/libs dist-armhf/libs.backup
+          fi
 
           mkdir -p dist-armhf/libs
 
@@ -44,6 +48,7 @@ jobs:
 
           root = pathlib.Path("dist-armhf")
           dest = root / "libs"
+
           paths = [
               pathlib.Path("/usr/lib/arm-linux-gnueabihf"),
               pathlib.Path("/lib/arm-linux-gnueabihf")
@@ -55,34 +60,60 @@ jobs:
               "libpthread.so.0",
               "libdl.so.2",
               "librt.so.1",
-              "ld-linux-armhf.so.3"
+              "ld-linux-armhf.so.3",
+              "libresolv.so.2"
           }
 
           seen = set()
+          missing = set()
 
           def collect(binary):
               result = subprocess.run(
                   ["readelf", "-d", str(binary)],
-                  capture_output=True, text=True
+                  capture_output=True,
+                  text=True
               )
+
               for name in re.findall(
                   r"Shared library: \[(.*?)\]",
                   result.stdout
               ):
                   if name in seen or name in skip:
                       continue
+
                   seen.add(name)
 
+                  candidates = [dest / name]
+
                   for folder in paths:
-                      source = folder / name
-                      if source.is_file():
-                          target = dest / name
+                      candidates.extend(folder.rglob(name))
+
+                  for source in candidates:
+                      if not source.is_file():
+                          continue
+
+                      header = subprocess.check_output(
+                          ["readelf", "-h", str(source)],
+                          text=True
+                      )
+
+                      if "ELF32" not in header:
+                          continue
+
+                      if not re.search(r"Machine:\s+ARM\s*$", header, re.M):
+                          continue
+
+                      target = dest / name
+
+                      if source.resolve() != target.resolve():
                           shutil.copy2(source.resolve(), target)
-                          print("Included:", name)
-                          collect(target)
-                          break
+
+                      print("Included:", name)
+                      collect(target)
+                      break
                   else:
-                      print("WARNING: Missing:", name)
+                      missing.add(name)
+                      print("MISSING:", name)
 
           for binary in list(root.rglob("*")):
               if binary.is_file():
@@ -90,6 +121,12 @@ jobs:
                       if f.read(4) == b"\x7fELF":
                           collect(binary)
 
+          if missing:
+              raise SystemExit(
+                  "Missing libraries: " + ", ".join(sorted(missing))
+              )
+
+          print("Dependency collection completed.")
           PY
           BUILD
 
