@@ -1,0 +1,37 @@
+/*
+ * menu_sdl.h  The controls screen (menu_sdl.c)
+ */
+
+#ifndef MENU_SDL_H
+#define MENU_SDL_H
+
+#include <stdint.h>
+
+#include "sdl_front.h"
+#include "menu_font.h"
+
+int menu_active(void);
+void menu_open_join(const char* code);  /* netplay's page over the game, the code filled in */
+int menu_event(const SDL_Event* e);         /* 1 when it took the event */
+enum { RENDERER_SOFT, RENDERER_GL, RENDERER_GPU };
+int renderer_gpu(void);                     /* main_sdl.c */
+int renderer_kind(void);                    /* RENDERER_SOFT, _GL or _GPU */
+int renderer_set(int want);                 /* RENDERER_GPU: SDL_GPU, else OpenGL, else soft; what started */
+void view_settings(void);                   /* the GPU's picture, from mvc2.cfg */
+void view_drawn(int* fw, int* fh);          /* the size the GPU draws it at, in this window */
+enum { FULL_OFF, FULL_DESKTOP, FULL_EXCLUSIVE };
+int fullscreen_kind(void);                  /* FULL_OFF, _DESKTOP or _EXCLUSIVE */
+void fullscreen_set(int kind);              /* exclusive where it can be (not on Wayland), else the desktop's */
+void menu_draw(uint32_t* frame, int w, int h);
+void page_show(const uint32_t* pixels);     /* main_sdl.c: a screen of the front end's own, RD_WIDTH by RD_HEIGHT */
+int page_window_event(const SDL_Event* e);  /* the window's keys and changes on such a screen: 1 when it took one */
+int sdl_audio_outputs(void);                /* sdl_audio.c: the outputs, listed again */
+const char* sdl_audio_output(int i);        /* each one's name */
+void sdl_audio_use(const char* name);       /* at once; NULL or "default", the system's default */
+int sdl_audio_on_default(void);             /* 1 when audio_device's output isn't there */
+enum { AUDIO_SHARED, AUDIO_EXCLUSIVE, AUDIO_REFUSED };
+int sdl_audio_mode(void);                   /* AUDIO_*, as audio_exclusive asks and as it went; -1 not offered */
+void sdl_audio_mode_changed(void);          /* audio_exclusive, at once */
+void sdl_audio_turn(int paused);            /* main_sdl.c, each turn: the menu open over the game, or not */
+
+#endif
