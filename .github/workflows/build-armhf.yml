@@ -1,17 +1,25 @@
+
 name: MVC2 R36S ARMHF
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+
     steps:
       - uses: actions/checkout@v4
-      - name: Build in Debian Bullseye
+
+      - name: Build in Debian Bookworm
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src debian:bullseye bash scripts/build-armhf.sh
+          docker pull debian:bookworm
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src debian:bookworm bash scripts/build-armhf.sh
+
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
