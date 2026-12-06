@@ -1,0 +1,23 @@
+name: MVC2 ARMHF GLES2 Probe
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile ARMHF
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src debian:bookworm bash -ec '
+            dpkg --add-architecture armhf
+            apt-get update
+            apt-get install -y gcc-arm-linux-gnueabihf libsdl2-dev:armhf libgles-dev:armhf
+            mkdir -p gles2-output/mvc2
+            arm-linux-gnueabihf-gcc -O2 -I/usr/include/SDL2 scripts/gles2-probe.c -L/usr/lib/arm-linux-gnueabihf -lSDL2 -o gles2-output/mvc2/gles2-probe
+            cp scripts/gles2-probe.sh "gles2-output/MVC2 GLES2 Probe.sh"
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MVC2-GLES2-Probe
+          path: gles2-output/
