@@ -65,14 +65,24 @@ static void es_pointer(int i,GLint n,GLenum t,int norm,GLsizei stride,const void
 static void es_vertex(GLint n,GLenum t,GLsizei s,const void* p){es_pointer(0,n,t,0,s,p);}
 static void es_col(GLint n,GLenum t,GLsizei s,const void* p){es_pointer(1,n,t,1,s,p);}
 static void es_coord(GLint n,GLenum t,GLsizei s,const void* p){if(es_client<3)es_pointer(2+es_client,n,t,0,s,p);}
-static void es_upload(unsigned count){
- es_BindBuffer(0x8892,es_vbo);es_BufferData(0x8892,(ptrdiff_t)count*es_stride[0],es_ptr[0],0x88E0);
+static void es_upload_range(unsigned first,unsigned count){
+ es_BindBuffer(0x8892,es_vbo);es_BufferData(0x8892,(ptrdiff_t)count*es_stride[0],es_ptr[0]+(size_t)first*es_stride[0],0x88E0);
  for(int i=0;i<5;i++)if(es_enabled[i]&&es_ptr[i])es_VertexAttribPointer(i,es_n[i],es_type[i],es_norm[i],es_stride[i],(const void*)(uintptr_t)(es_ptr[i]-es_ptr[0]));
 }
 static void es_get(GLenum n,GLint* p){if(n==GL_MAX_TEXTURE_UNITS)*p=3;else es_GetIntegerv(n,p);}
 static void es_prepare(void){es_UseProgram(es_program);es_UniformMatrix4fv(es_m,1,0,es_projection);es_Uniform4i(es_modes,es_on[0]?es_key[0]:0,es_on[1]?es_key[1]:0,es_on[2]?es_key[2]:0,0);es_Uniform4fv(es_offset,1,es_color[1]);es_Uniform4fv(es_fog,1,es_color[2]);es_Uniform1i(es_alpha_loc,es_alpha);}
-static void es_draw(GLenum m,GLint f,GLsizei n){es_prepare();es_upload(f+n);es_BindBuffer(0x8893,0);es_DrawArrays(m,f,n);}
-static void es_elements(GLenum m,GLsizei n,GLenum t,const void* p){if(n<=0)return;const unsigned* ix=p;unsigned max=0;for(int i=0;i<n;i++)if(ix[i]>max)max=ix[i];es_prepare();es_upload(max+1);es_BindBuffer(0x8893,es_ibo);es_BufferData(0x8893,(ptrdiff_t)n*4,p,0x88E0);es_DrawElements(m,n,t,0);}
+static void es_draw(GLenum m,GLint f,GLsizei n){if(n<=0)return;es_prepare();es_upload_range(f,n);es_BindBuffer(0x8893,0);es_DrawArrays(m,0,n);}
+static void es_elements(GLenum m,GLsizei n,GLenum t,const void* p){
+ if(n<=0)return;
+ const unsigned* ix=p;unsigned min=ix[0],max=ix[0];
+ for(int i=1;i<n;i++){if(ix[i]>max)max=ix[i];if(ix[i]<min)min=ix[i];}
+ static unsigned* adjusted;static size_t capacity;
+ if(min && !getenv("MVC2_GPU_FULL_UPLOAD")){
+  if((size_t)n>capacity){unsigned* next=realloc(adjusted,(size_t)n*sizeof *next);if(next){adjusted=next;capacity=n;}}
+  if((size_t)n<=capacity){for(int i=0;i<n;i++)adjusted[i]=ix[i]-min;p=adjusted;}else min=0;
+ }else min=0;
+ es_prepare();es_upload_range(min,max-min+1);es_BindBuffer(0x8893,es_ibo);es_BufferData(0x8893,(ptrdiff_t)n*4,p,0x88E0);es_DrawElements(m,n,t,0);
+}
 static void es_use(GLuint p){(void)p;es_UseProgram(es_program);}
 static void* es_lookup(const char* n){
 #define MAP(a,b) if(!strcmp(n,"gl" #a))return (void*)b;
