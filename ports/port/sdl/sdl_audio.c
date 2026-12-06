@@ -43,6 +43,7 @@ static uint32_t wav_samples;
 static int16_t out_last[2];         /* the last sample queued */
 static int faded;                   /* the queue ran dry, its last sample brought down to silence: the next fades in */
 static int reopened;                /* on another output: its first fill isn't counted as running dry */
+static int audio_report;
 static double target = TARGET;      /* frames kept queued */
 #ifdef MVC2_SDL3
 static int skipped;                 /* the frames not queued after it, at most half a second's */
@@ -478,12 +479,21 @@ void sdl_audio_open(void) {
     want.freq = SND_RATE;
     want.channels = CHANNELS;
     want.format = AUDIO_S16SYS;
-    want.samples = 2048;
+    const char* buffer = getenv("MVC2_AUDIO_BUFFER");
+    const char* reserve = getenv("MVC2_AUDIO_TARGET");
+    int samples = buffer ? atoi(buffer) : 2048;
+    int frames = reserve ? atoi(reserve) : 8;
+    if (samples != 512 && samples != 1024 && samples != 2048 && samples != 4096) samples = 2048;
+    if (frames < 3 || frames > 15) frames = 8;
+    target = frames;
+    audio_report = 1;
+    want.samples = samples;
     dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     if (dev == 0) {
         return;
     }
     dev_rate = have.freq;
+    fprintf(stderr, "Audio config: rate=%d samples=%u target=%.1f frames\n", dev_rate, (unsigned)have.samples, target);
     SDL_PauseAudioDevice(dev, 0);
 #endif
 }
@@ -495,7 +505,7 @@ void sdl_audio_close(void) {
         wav = NULL;
     }
     if (dev) {
-        if (getenv("MVC2_SNDDBG") != NULL) {
+        if (audio_report || getenv("MVC2_SNDDBG") != NULL) {
             fprintf(stderr, "audio: %d frames played at %d Hz, %d dropped, %d ran dry, %d waited, queue %.2f to %.2f "
                     "frames (%.2f at the end)\n", played, dev_rate, dropped, dry, waited, lo, hi, level);
 #ifdef EXCLUSIVE
@@ -639,7 +649,11 @@ void sdl_audio_frame(void) {
     if (frames < 0.25 || faded) {
         /* ran dry: silence ahead to fill the queue again, then this frame, brought up from it */
         int q = (int)((target - 1) * dev_rate * snd_base_us() / 1e6);
-        put(quiet, q < 4096 ? q : 4096);
+        while (q > 0) {
+            int chunk = q < 4096 ? q : 4096;
+            put(quiet, chunk);
+            q -= chunk;
+        }
         frames = level = queued_frames();
         fade = 1;
         faded = 0;
@@ -673,4 +687,6 @@ void sdl_audio_frame(void) {
     SDL_UnlockAudioStream(dev);
 #endif
     played++;
+    if (audio_report && played % 120 == 0)
+        fprintf(stderr, "Audio stats: played=%d dry=%d dropped=%d waited=%d queue=%.2f frames\n", played, dry, dropped, waited, queued_frames());
 }
